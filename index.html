@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2026 BYU Basketball Season | Alex Johansen</title>
+    <link rel="stylesheet" href="css/fromscratch.css">
+    <script type="module" src="https://public.tableau.com/javascripts/api/tableau.embedding.3.latest.min.js"></script>
+</head>
+<body id="top">
+    <header class="page-header">
+        <nav aria-label="Site navigation">
+            <a href="resume.html">Résumé</a>
+            <a href="webapp.html">Play BYU Hoops</a>
+        </nav>
+    </header>
+
+    <main>
+        <div class="intro">
+            <h1>2026 BYU Basketball Season</h1>
+            <nav class="section-nav" aria-label="On this page">
+                <a href="#events">Upcoming games</a>
+                <a href="#video">Watch</a>
+                <a href="#tableau">NCAA coaches</a>
+            </nav>
+            <figure>
+                <img src="https://byucougars.com/imgproxy/0WQZzzomlwhQyL-6b4zhCuLdIzQSAIuoFXZYJntloXM/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2J5dWNvdWdhcnMtcHJvZC8yMDI2LzExLzA3L0lnYk1vbFFLRDlId2Nrd3lOb1BwQnVuRVlYWjRvU2trRWhDYWZJR2cuanBn.jpg" alt="BYU men's basketball in the 2026 home opener against Omaha">
+                <figcaption>BYU vs. Omaha at the Marriott Center, November 6, 2026. <a href="https://byucougars.com/news/2026/11/06/no-25-byu-routs-omaha-in-home-opener-108-67">Photo from BYU Athletics</a>.</figcaption>
+            </figure>
+        </div>
+
+        <section id="events">
+            <div class="content-block">
+                <h2>Next Five Games</h2>
+                <ol class="event-list">
+                    <li>
+                        <strong>BYU vs. Utah State</strong>
+                        <ul>
+                            <li><time datetime="2026-12-09">December 9, 2026</time> · 8:00 p.m. MST</li>
+                            <li>Marriott Center · Provo, UT</li>
+                        </ul>
+                    </li>
+                    <li>
+                        <strong>BYU vs. Cal State Fullerton</strong>
+                        <ul>
+                            <li><time datetime="2026-12-12">December 12, 2026</time> · 2:30 p.m. MST</li>
+                            <li>Marriott Center · Provo, UT</li>
+                        </ul>
+                    </li>
+                    <li>
+                        <strong>BYU vs. Weber State</strong>
+                        <ul>
+                            <li><time datetime="2026-12-15">December 15, 2026</time> · 7:00 p.m. MST</li>
+                            <li>Marriott Center · Provo, UT</li>
+                        </ul>
+                    </li>
+                    <li>
+                        <strong>BYU vs. San Diego State</strong>
+                        <ul>
+                            <li><time datetime="2026-12-19">December 19, 2026</time> · 8:00 p.m. MST</li>
+                            <li>Acrisure Arena · Palm Springs, CA</li>
+                        </ul>
+                    </li>
+                    <li>
+                        <strong>BYU vs. La Salle</strong>
+                        <ul>
+                            <li><time datetime="2026-12-22">December 22, 2026</time> · 7:00 p.m. MST</li>
+                            <li>Marriott Center · Provo, UT</li>
+                        </ul>
+                    </li>
+                </ol>
+                <p class="media-link"><a href="https://byucougars.com/sports/mens-basketball/schedule/season/2026-2027">Official BYU men’s basketball schedule</a></p>
+            </div>
+        </section>
+
+        <section id="video">
+            <div class="content-block">
+                <h2>BYU vs. Northwestern Highlights</h2>
+                <p>In our most recent game, BYU beat Northwestern 91–57 on December 5, 2026.</p>
+                <iframe class="video-player"
+                    src="https://www.youtube-nocookie.com/embed/ct-_TyyxLZ0"
+                    title="BYU Cougars basketball highlights against Northwestern"
+                    loading="lazy"
+                    referrerpolicy="strict-origin-when-cross-origin"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowfullscreen></iframe>
+                <p class="media-link"><a href="https://www.youtube.com/watch?v=ct-_TyyxLZ0">Watch on YouTube</a></p>
+            </div>
+        </section>
+
+        <section id="tableau">
+            <div class="content-block">
+                <h2>NCAA Winningest Active Coaches</h2>
+                <p>Explore how NCAA basketball coaches compare in Sarah Bartlett’s interactive scatterplot, published in 2022.</p>
+                <div class="chart">
+                    <tableau-viz id="ncaa-coaches"
+                        src="https://public.tableau.com/views/NCAAWinningestActiveCoachesB2VB/WinningestCoaches"
+                        width="100%" height="680" toolbar="bottom"></tableau-viz>
+                </div>
+                <p class="media-link"><a href="https://public.tableau.com/app/profile/sarah.bartlett/viz/NCAAWinningestActiveCoachesB2VB/WinningestCoaches">Open the dashboard on Tableau Public</a></p>
+            </div>
+        </section>
+
+        <p class="back-link"><a href="#top">Back to top</a></p>
+    </main>
+</body>
+</html>

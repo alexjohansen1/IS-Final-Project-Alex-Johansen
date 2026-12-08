@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>BYU Hoops | Basketball Shooting Game</title>
+    <style>
+        :root {
+            color-scheme: dark;
+            font-family: system-ui, sans-serif;
+            color: #f5f9ff;
+            background: #07162d;
+            --blue: #a8cbff;
+            --muted: #c2d1e7;
+        }
+        * { box-sizing: border-box; }
+        body { margin: 0; }
+        main { width: min(100% - 2rem, 960px); margin: 2rem auto; }
+        header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
+        h1 { margin: 0; font-size: clamp(2rem, 7vw, 4rem); line-height: 1; font-weight: 900; letter-spacing: -.06em; }
+        .subtitle { margin: .45rem 0 0; color: var(--muted); }
+        .scoreboard { display: flex; gap: 1.25rem; margin: 0; padding: .75rem 1rem; background: #132c51; border-radius: .75rem; }
+        .scoreboard div { min-width: 3.2rem; }
+        dt { color: var(--muted); font-size: .75rem; }
+        dd { margin: 0; font-weight: 800; font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+        #time { color: var(--blue); }
+        canvas { display: block; width: 100%; height: auto; border: 1px solid #385b89; border-radius: .9rem; touch-action: none; cursor: grab; }
+        canvas:active { cursor: grabbing; }
+        .controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto auto; gap: 1rem; align-items: end; margin-top: 1rem; }
+        label { display: flex; justify-content: space-between; gap: .5rem; margin-bottom: .25rem; }
+        output { color: var(--blue); font-variant-numeric: tabular-nums; }
+        input { width: 100%; margin: .35rem 0; accent-color: var(--blue); cursor: pointer; }
+        button { min-height: 44px; font: inherit; font-weight: 800; padding: .65rem 1rem; border: 1px solid transparent; border-radius: .5rem; cursor: pointer; }
+        #shoot { color: #07162d; background: var(--blue); }
+        #restart { color: inherit; background: #132c51; border-color: #385b89; }
+        button:disabled { opacity: .5; cursor: default; }
+        :focus-visible { outline: 3px solid #f5f9ff; outline-offset: 3px; }
+        #status { min-height: 1.5rem; margin: .75rem 0 0; color: var(--muted); }
+        @media (max-width: 620px) {
+            main { margin-top: 1rem; }
+            .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+    </style>
+</head>
+<body>
+    <main>
+        <header>
+            <div>
+                <h1>BYU Hoops</h1>
+                <p class="subtitle">Marriott Center · Provo, Utah</p>
+            </div>
+            <dl class="scoreboard">
+                <div><dt>Points</dt><dd id="score">0</dd></div>
+                <div><dt>Shots</dt><dd id="shots">0</dd></div>
+                <div><dt>Time</dt><dd id="time">30s</dd></div>
+            </dl>
+        </header>
+        <canvas id="court" width="900" height="460" tabindex="0" aria-label="Marriott Center basketball court. Score as many points as you can in 30 seconds. Use the arrow keys to move the ball and Space to shoot.">
+            Drag the ball or use the arrow keys to choose a shooting spot.
+        </canvas>
+        <div class="controls">
+            <div>
+                <label for="angle">Angle <output id="angleValue" for="angle"></output></label>
+                <input id="angle" type="range" min="30" max="70" value="61">
+            </div>
+            <div>
+                <label for="power">Power <output id="powerValue" for="power"></output></label>
+                <input id="power" type="range" min="0" max="100" value="69">
+            </div>
+            <button id="shoot" type="button" aria-keyshortcuts="Space">Shoot</button>
+            <button id="restart" type="button">Reset</button>
+        </div>
+        <p id="status" role="status">Drag the ball to choose your spot. Press Shoot or Space to start.</p>
+    </main>
+    <script>
+        const court = document.querySelector('#court');
+        const ctx = court.getContext('2d');
+        const angle = document.querySelector('#angle');
+        const power = document.querySelector('#power');
+        const angleValue = document.querySelector('#angleValue');
+        const powerValue = document.querySelector('#powerValue');
+        const shootButton = document.querySelector('#shoot');
+        const scoreDisplay = document.querySelector('#score');
+        const shotsDisplay = document.querySelector('#shots');
+        const timeDisplay = document.querySelector('#time');
+        const status = document.querySelector('#status');
+
+        const spawnSpots = [
+            { x: 95, y: 370 },
+            { x: 145, y: 358 },
+            { x: 230, y: 332 },
+            { x: 315, y: 375 },
+            { x: 475, y: 347 },
+            { x: 565, y: 366 },
+        ];
+        const threePointLine = 415;
+        const launch = { ...spawnSpots[0] };
+        const hoop = { x: 728, y: 202, halfWidth: 27 };
+        const radius = 12;
+        const gravity = 720;
+        const floor = 407;
+        const ballFloor = floor - radius;
+        const flightStep = 1 / 240;
+        const backboard = { x: 770, top: 112, bottom: 217 };
+        const roundDuration = 30_000;
+        const instructions = 'Drag the ball to choose your spot. Press Shoot or Space to start.';
+        let score = 0;
+        let baskets = 0;
+        let shots = 0;
+        let deadline = null;
+        let shot = null;
+        let finished = false;
+        let frame = null;
+        let audio;
+        let netUntil = 0;
+        let cheerUntil = 0;
+        let dragPointer = null;
+        let dragOffset = null;
+        let lastSpawn = null;
+
+        function respawnBall() {
+            const candidates = spawnSpots.filter(spot =>
+                lastSpawn === null || (spot !== lastSpawn && Math.hypot(spot.x - launch.x, spot.y - launch.y) >= 35));
+            lastSpawn = candidates[Math.floor(Math.random() * candidates.length)];
+            Object.assign(launch, lastSpawn);
+        }
+
+        function shotValue() {
+            return launch.x < threePointLine ? 3 : 2;
+        }
+
+        function velocity() {
+            const radians = Number(angle.value) * Math.PI / 180;
+            const speed = 420 + Number(power.value) * 5;
+            const side = launch.x > hoop.x ? -1 : 1;
+            return { x: side * speed * Math.cos(radians), y: -speed * Math.sin(radians) };
+        }
+
+        function position(direction, seconds) {
+            return {
+                x: launch.x + direction.x * seconds,
+                y: launch.y + direction.y * seconds + gravity * seconds ** 2 / 2,
+            };
+        }
+
+        function drawJumbotron() {
+            ctx.fillStyle = '#08152a';
+            ctx.fillRect(322, 40, 236, 128);
+            ctx.strokeStyle = '#84b6ff';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(322, 40, 236, 128);
+            ctx.fillStyle = '#204f9d';
+            ctx.fillRect(323, 41, 234, 32);
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#f5f9ff';
+            ctx.font = '800 17px system-ui, sans-serif';
+            ctx.fillText('BYU COUGARS', 440, 63);
+            ctx.fillStyle = '#a8cbff';
+            ctx.font = '700 13px system-ui, sans-serif';
+            ctx.fillText('POINTS', 440, 94);
+            ctx.fillStyle = '#f5f9ff';
+            ctx.font = '800 54px monospace';
+            ctx.fillText(String(score).padStart(2, '0'), 440, 148);
+        }
+
+        function drawStands(cheering) {
+            const shirtColors = ['#15458f', '#2367cc', '#dcecff', '#102f60'];
+            ctx.fillStyle = '#081a36';
+            ctx.fillRect(0, 193, 900, 104);
+            for (let row = 0; row < 4; row++) {
+                const y = 206 + row * 22;
+                ctx.fillStyle = '#4e79ac';
+                ctx.fillRect(0, y + 12, 900, 2);
+                for (let seat = 0; seat < 43; seat++) {
+                    const x = 9 + seat * 21 + (row % 2) * 8;
+                    if ((seat + 2 * row) % 11 === 0) continue;
+                    const lift = cheering * (1 + ((seat + row) % 4)) * 1.5;
+                    ctx.fillStyle = shirtColors[(seat * 3 + row) % shirtColors.length];
+                    ctx.fillRect(x - 5, y - lift, 10, 8);
+                    ctx.fillStyle = '#c69b7d';
+                    ctx.fillRect(x - 2, y - 5 - lift, 4, 5);
+                }
+            }
+            ctx.fillStyle = '#174da6';
+            ctx.fillRect(0, 293, 900, 25);
+            ctx.textAlign = 'center';
+            ctx.font = '800 13px system-ui, sans-serif';
+            ctx.fillStyle = '#e2efff';
+            ctx.fillText('MARRIOTT CENTER', 440, 311);
+        }
+
+        function drawArenaBanner(x, lettering) {
+            ctx.fillStyle = '#e3eefc';
+            ctx.fillRect(x - 52, 42, 104, 3);
+            ctx.fillStyle = '#174da6';
+            ctx.beginPath();
+            ctx.moveTo(x - 46, 45);
+            ctx.lineTo(x + 46, 45);
+            ctx.lineTo(x + 46, 130);
+            ctx.lineTo(x, 148);
+            ctx.lineTo(x - 46, 130);
+            ctx.fill();
+            ctx.fillStyle = '#fff';
+            ctx.font = '900 29px Georgia, serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(lettering, x, 101);
+        }
+
+        function drawCourt(netMotion, crowdMotion) {
+            const wall = ctx.createLinearGradient(0, 0, 0, floor);
+            wall.addColorStop(0, '#124caa');
+            wall.addColorStop(1, '#091c38');
+            ctx.fillStyle = wall;
+            ctx.fillRect(0, 0, 900, 460);
+
+            ctx.strokeStyle = '#ffffff10';
+            ctx.lineWidth = 1;
+            for (let x = 0; x < 900; x += 60) {
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, floor);
+                ctx.stroke();
+            }
+
+            drawStands(crowdMotion);
+            drawArenaBanner(171, 'Y');
+            drawArenaBanner(684, 'BYU');
+
+            ctx.fillStyle = '#d3a46e';
+            ctx.fillRect(0, floor, 900, 53);
+            for (let row = 0; row < 4; row++) {
+                const y = floor + row * 9;
+                ctx.fillStyle = row % 2 ? '#d9af7d' : '#c99b67';
+                ctx.fillRect(0, y, 900, 9);
+                ctx.fillStyle = '#a8774b';
+                for (let x = row * 35; x < 900; x += 135) ctx.fillRect(x, y, 1, 9);
+            }
+            ctx.fillStyle = '#174da6';
+            ctx.fillRect(0, 443, 900, 17);
+            ctx.fillStyle = '#f5f9ff';
+            ctx.font = '900 11px system-ui, sans-serif';
+            ctx.fillText('B R I G H A M   Y O U N G   U N I V E R S I T Y', 450, 455);
+            drawJumbotron();
+            ctx.strokeStyle = '#f5f9ff';
+            ctx.lineWidth = 3;
+            const arcCenter = 665;
+            const arcDepth = 15;
+            const arcMiddle = 426;
+            ctx.beginPath();
+            ctx.moveTo(850, arcMiddle + arcDepth);
+            ctx.lineTo(arcCenter, arcMiddle + arcDepth);
+            ctx.ellipse(arcCenter, arcMiddle, arcCenter - threePointLine, arcDepth, 0, Math.PI / 2, 3 * Math.PI / 2);
+            ctx.lineTo(850, arcMiddle - arcDepth);
+            ctx.stroke();
+            ctx.fillStyle = '#152748';
+            ctx.font = '900 19px system-ui, sans-serif';
+            ctx.fillText('3 POINTS', threePointLine - 68, 432);
+            ctx.strokeStyle = '#ffe3ba';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(0, floor);
+            ctx.lineTo(900, floor);
+            ctx.moveTo(605, 460);
+            ctx.lineTo(658, floor);
+            ctx.moveTo(833, 460);
+            ctx.lineTo(799, floor);
+            ctx.stroke();
+
+            ctx.fillStyle = '#52625b';
+            ctx.fillRect(803, 126, 10, floor - 126);
+            ctx.fillStyle = '#b4d5cb';
+            ctx.fillRect(backboard.x, backboard.top, 13, backboard.bottom - backboard.top);
+            ctx.fillStyle = '#e6f4ef';
+            ctx.fillRect(backboard.x, backboard.top, 4, backboard.bottom - backboard.top);
+            ctx.fillStyle = '#a3b4a9';
+            ctx.fillRect(752, 197, 19, 6);
+
+            ctx.strokeStyle = '#e9e0d6';
+            ctx.lineWidth = 1.5;
+            for (let offset = -24; offset <= 24; offset += 12) {
+                ctx.beginPath();
+                ctx.moveTo(hoop.x + offset, hoop.y);
+                ctx.lineTo(hoop.x + offset / 2 + netMotion, hoop.y + 31);
+                ctx.stroke();
+            }
+            for (let row = 1; row <= 3; row++) {
+                const inset = row * 4;
+                ctx.beginPath();
+                const sway = netMotion * row / 3;
+                ctx.moveTo(hoop.x - 27 + inset + sway, hoop.y + row * 10);
+                ctx.lineTo(hoop.x + 27 - inset + sway, hoop.y + row * 10);
+                ctx.stroke();
+            }
+        }
+
+        function drawBall(ball, spin, squash) {
+            const height = Math.max(0, ballFloor - ball.y);
+            ctx.fillStyle = `rgba(12, 23, 42, ${0.36 / (1 + height / 60)})`;
+            ctx.beginPath();
+            ctx.ellipse(ball.x, floor - 2, radius + height / 25, 3, 0, 0, 2 * Math.PI);
+            ctx.fill();
+
+            ctx.save();
+            ctx.translate(ball.x, ball.y + radius * squash);
+            ctx.scale(1 + squash * 0.55, 1 - squash);
+            ctx.rotate(spin);
+            const surface = ctx.createRadialGradient(-4, -5, 1, 0, 0, radius);
+            surface.addColorStop(0, '#ffc16d');
+            surface.addColorStop(1, '#df6729');
+            ctx.fillStyle = surface;
+            ctx.strokeStyle = '#49291d';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(0, 0, radius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(-radius, 0);
+            ctx.lineTo(radius, 0);
+            ctx.moveTo(0, -radius);
+            ctx.quadraticCurveTo(12, 0, 0, radius);
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        function drawCosmo(now) {
+            const cheer = Math.max(0, (cheerUntil - now) / 950);
+            const progress = 1 - cheer;
+            const lift = cheer > 0 ? Math.sin(progress * Math.PI) : 0;
+            const flipProgress = Math.max(0, Math.min(1, (progress - 0.08) / 0.76));
+            const flip = flipProgress ** 2 * (3 - 2 * flipProgress) * Math.PI * 2;
+            ctx.save();
+            ctx.translate(852 - 10 * lift, 358 - 55 * lift);
+            ctx.rotate(flip);
+            ctx.translate(0, 26);
+
+            function oval(x, y, width, height, color) {
+                ctx.fillStyle = color;
+                ctx.beginPath();
+                ctx.ellipse(x, y, width, height, 0, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            const fur = '#bf854b';
+            const muzzle = '#f3cc93';
+            const dark = '#302219';
+            ctx.strokeStyle = fur;
+            ctx.lineWidth = 7;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(13, 4);
+            ctx.quadraticCurveTo(39, 14, 37, -10);
+            ctx.stroke();
+            oval(37, -11, 4, 5, dark);
+
+            for (const side of [-1, 1]) {
+                oval(side * 9, 12, 6, 9, fur);
+                oval(side * 11, 19, 8, 4, muzzle);
+                const pawY = cheer > 0 ? -61 + 6 * Math.sin(cheer * 27 + side) : -4;
+                ctx.strokeStyle = fur;
+                ctx.lineWidth = 9;
+                ctx.beginPath();
+                ctx.moveTo(side * 12, -27);
+                ctx.quadraticCurveTo(side * 23, -27, side * 27, pawY);
+                ctx.stroke();
+                oval(side * 27, pawY, 6, 6, muzzle);
+            }
+
+            oval(0, -15, 16, 24, '#073781');
+            oval(0, -13, 13, 19, '#2162c4');
+            ctx.fillStyle = '#fff';
+            ctx.font = '900 20px Georgia, serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('Y', 0, -9);
+
+            for (const side of [-1, 1]) {
+                oval(side * 13, -68, 7, 8, fur);
+                oval(side * 13, -69, 3.5, 4.5, muzzle);
+            }
+            oval(0, -54, 19, 18, fur);
+            oval(0, -46, 14, 9, muzzle);
+            oval(-7, -57, 2.2, 3.1, dark);
+            oval(7, -57, 2.2, 3.1, dark);
+            oval(0, -50, 4.5, 2.8, dark);
+            ctx.strokeStyle = dark;
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(-6, -44);
+            ctx.quadraticCurveTo(0, cheer > 0 ? -34 : -39, 6, -44);
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        function draw(ball = launch, spin = 0, squash = 0, now = performance.now()) {
+            const netTime = Math.max(0, (netUntil - now) / 420);
+            const crowdTime = Math.max(0, (cheerUntil - now) / 950);
+            const crowdMotion = crowdTime * Math.abs(Math.sin((1 - crowdTime) * 16));
+            drawCourt(8 * netTime * Math.sin((1 - netTime) * 19), crowdMotion);
+            drawCosmo(now);
+            if (!shot && !finished) {
+                ctx.fillStyle = '#f5f9ff';
+                ctx.font = '700 16px system-ui, sans-serif';
+                const labelX = Math.max(26, Math.min(court.width - 26, launch.x));
+                const labelY = launch.y > floor - 40 ? launch.y - 20 : launch.y + 34;
+                ctx.textAlign = 'center';
+                ctx.fillText(`${shotValue()} PT`, labelX, labelY);
+                const direction = velocity();
+                ctx.fillStyle = '#d8e9ffbb';
+                for (let step = 1; step <= 11; step++) {
+                    const dot = position(direction, step * 0.065);
+                    ctx.beginPath();
+                    ctx.arc(dot.x, dot.y, 2.8, 0, 2 * Math.PI);
+                    ctx.fill();
+                }
+            }
+            drawBall(ball, spin, squash);
+            ctx.strokeStyle = '#ff8951';
+            ctx.lineWidth = 5;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(hoop.x - hoop.halfWidth, hoop.y);
+            ctx.lineTo(hoop.x + hoop.halfWidth, hoop.y);
+            ctx.stroke();
+            ctx.lineCap = 'butt';
+        }
+
+        function finishRound() {
+            finished = true;
+            shootButton.disabled = true;
+            status.textContent = `Time’s up! ${score} points, ${baskets} of ${shots} shots made. Select Reset to play again.`;
+        }
+
+        function ballAfterImpact(activeShot, elapsed) {
+            let time = elapsed - activeShot.floorAt;
+            let travel = 0;
+            let horizontal = activeShot.vx * 0.53;
+            let vertical = Math.min(320, activeShot.vy * 0.69);
+            const initialSpin = activeShot.floorAt * 8;
+
+            function floorPosition(distance, y, squash = 0) {
+                const left = radius;
+                const right = court.width - radius;
+                let x = activeShot.x + distance;
+                if (x > right) x = right - (x - right) * 0.5;
+                if (x < left) x = left + (left - x) * 0.5;
+                return { x, y, squash, spin: initialSpin + (x - activeShot.x) / radius };
+            }
+
+            while (vertical >= 43) {
+                const duration = 2 * vertical / gravity;
+                if (time < duration) {
+                    const compression = Math.min(0.24, vertical / 1250) * Math.max(0, 1 - time / 0.055) ** 2;
+                    return floorPosition(
+                        travel + horizontal * time,
+                        ballFloor - vertical * time + gravity * time ** 2 / 2,
+                        compression,
+                    );
+                }
+                time -= duration;
+                travel += horizontal * duration;
+                horizontal *= 0.66;
+                vertical *= 0.59;
+            }
+
+            const rollDuration = 0.38;
+            if (time >= rollDuration) return null;
+            const rollDistance = horizontal * time * (1 - time / (2 * rollDuration));
+            return floorPosition(travel + rollDistance, ballFloor);
+        }
+
+        function playSwish() {
+            if (!audio || audio.state !== 'running') return;
+            const length = Math.floor(audio.sampleRate * 0.26);
+            const noise = audio.createBuffer(1, length, audio.sampleRate);
+            const samples = noise.getChannelData(0);
+            for (let i = 0; i < length; i++) samples[i] = Math.random() * 2 - 1;
+            const source = audio.createBufferSource();
+            source.buffer = noise;
+            const filter = audio.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.setValueAtTime(3700, audio.currentTime);
+            filter.frequency.exponentialRampToValueAtTime(1000, audio.currentTime + 0.26);
+            const volume = audio.createGain();
+            const start = audio.currentTime;
+            volume.gain.setValueAtTime(0.001, start);
+            volume.gain.exponentialRampToValueAtTime(0.35, start + 0.035);
+            volume.gain.exponentialRampToValueAtTime(0.001, start + 0.26);
+            source.connect(filter).connect(volume).connect(audio.destination);
+            source.start();
+        }
+
+        function collideWithRim(ball, rimX) {
+            const dx = ball.x - rimX;
+            const dy = ball.y - hoop.y;
+            const distance = Math.hypot(dx, dy);
+            const contact = radius + 2.5;
+            if (distance >= contact || distance === 0) return;
+            const nx = dx / distance;
+            const ny = dy / distance;
+            ball.x = rimX + nx * contact;
+            ball.y = hoop.y + ny * contact;
+            const approach = ball.vx * nx + ball.vy * ny;
+            if (approach >= 0) return;
+            ball.vx -= 1.55 * approach * nx;
+            ball.vy -= 1.55 * approach * ny;
+            ball.touchedHoop = true;
+        }
+
+        function advanceShot(ball, elapsed, now) {
+            while (ball.floorAt === null && ball.stepTime + flightStep <= elapsed) {
+                const oldX = ball.x;
+                const oldY = ball.y;
+                ball.stepTime += flightStep;
+                ball.x += ball.vx * flightStep;
+                ball.y += ball.vy * flightStep + gravity * flightStep ** 2 / 2;
+                ball.vy += gravity * flightStep;
+
+                if (ball.y + radius > backboard.top && ball.y - radius < backboard.bottom) {
+                    const front = backboard.x - radius;
+                    const rear = backboard.x + 13 + radius;
+                    if (oldX <= front && ball.x >= front) {
+                        ball.x = front;
+                        ball.vx *= -0.68;
+                        ball.touchedHoop = true;
+                    } else if (oldX >= rear && ball.x <= rear) {
+                        ball.x = rear;
+                        ball.vx *= -0.68;
+                        ball.touchedHoop = true;
+                    }
+                }
+
+                collideWithRim(ball, hoop.x - hoop.halfWidth);
+                collideWithRim(ball, hoop.x + hoop.halfWidth);
+
+                if (!ball.scored && ball.vy > 0 && oldY < hoop.y && ball.y >= hoop.y) {
+                    const crossing = oldX + (ball.x - oldX) * (hoop.y - oldY) / (ball.y - oldY);
+                    if (Math.abs(crossing - hoop.x) <= hoop.halfWidth - radius) {
+                        ball.scored = true;
+                        baskets++;
+                        score += ball.points;
+                        scoreDisplay.textContent = score;
+                        netUntil = now + 420;
+                        cheerUntil = now + 950;
+                        status.textContent = `${ball.touchedHoop ? 'Basket!' : 'Swish!'} +${ball.points} points.`;
+                        if (!ball.touchedHoop) playSwish();
+                    }
+                }
+
+                if (ball.y >= ballFloor) {
+                    ball.y = ballFloor;
+                    ball.floorAt = ball.stepTime;
+                }
+            }
+        }
+
+        function tick(now) {
+            frame = null;
+            const remaining = Math.max(0, deadline - now);
+            timeDisplay.textContent = `${Math.ceil(remaining / 1000)}s`;
+            shootButton.disabled = Boolean(shot) || remaining === 0;
+
+            let ball = launch;
+            let spin = 0;
+            if (shot) {
+                const elapsed = (now - shot.started) / 1000;
+                spin = elapsed * 8;
+                advanceShot(shot, elapsed, now);
+                ball = shot.floorAt === null ? shot : ballAfterImpact(shot, elapsed);
+                if (ball === null || ball.x - radius > court.width || ball.x + radius < 0) {
+                    if (!shot.scored) status.textContent = 'Missed. Adjust your angle or power and shoot again.';
+                    shot = null;
+                    if (remaining > 0) respawnBall();
+                    ball = launch;
+                    spin = 0;
+                    shootButton.disabled = remaining === 0;
+                }
+            }
+
+            if (!remaining && !shot) finishRound();
+            draw(ball, ball.spin ?? spin, ball.squash ?? 0, now);
+            if (!finished) frame = requestAnimationFrame(tick);
+        }
+
+        function shoot() {
+            const now = performance.now();
+            if (shot || finished || dragPointer !== null || (deadline !== null && now >= deadline)) return;
+            if (deadline === null) deadline = now + roundDuration;
+            const AudioEngine = window.AudioContext || window.webkitAudioContext;
+            if (AudioEngine) {
+                audio ??= new AudioEngine();
+                if (audio.state === 'suspended') audio.resume().catch(() => {});
+            }
+            const direction = velocity();
+            shot = {
+                ...launch, vx: direction.x, vy: direction.y, started: now,
+                stepTime: 0, floorAt: null, scored: false, touchedHoop: false, points: shotValue(),
+            };
+            shotsDisplay.textContent = ++shots;
+            shootButton.disabled = true;
+            if (frame === null) frame = requestAnimationFrame(tick);
+        }
+
+        function updateAim() {
+            angleValue.textContent = `${angle.value}°`;
+            powerValue.textContent = `${power.value}%`;
+            if (!shot) draw();
+        }
+
+        function reset() {
+            if (frame !== null) cancelAnimationFrame(frame);
+            frame = deadline = shot = null;
+            dragPointer = null;
+            dragOffset = null;
+            score = baskets = shots = 0;
+            netUntil = cheerUntil = 0;
+            respawnBall();
+            finished = false;
+            scoreDisplay.textContent = shotsDisplay.textContent = '0';
+            timeDisplay.textContent = '30s';
+            status.textContent = instructions;
+            shootButton.disabled = false;
+            angle.value = angle.defaultValue;
+            power.value = power.defaultValue;
+            updateAim();
+        }
+
+        shootButton.addEventListener('click', shoot);
+        document.querySelector('#restart').addEventListener('click', reset);
+        angle.addEventListener('input', updateAim);
+        power.addEventListener('input', updateAim);
+
+        function courtPoint(event) {
+            const bounds = court.getBoundingClientRect();
+            return {
+                x: (event.clientX - bounds.left - court.clientLeft) * court.width / court.clientWidth,
+                y: (event.clientY - bounds.top - court.clientTop) * court.height / court.clientHeight,
+            };
+        }
+
+        function moveBall(x, y) {
+            launch.x = Math.max(radius, Math.min(court.width - radius, x));
+            launch.y = Math.max(radius, Math.min(ballFloor, y));
+            draw();
+        }
+
+        court.addEventListener('pointerdown', event => {
+            if (shot || finished || dragPointer !== null || event.button !== 0) return;
+            const point = courtPoint(event);
+            if (Math.hypot(point.x - launch.x, point.y - launch.y) > 35) return;
+            dragPointer = event.pointerId;
+            dragOffset = { x: point.x - launch.x, y: point.y - launch.y };
+            court.setPointerCapture(dragPointer);
+        });
+        court.addEventListener('pointermove', event => {
+            if (dragPointer !== event.pointerId || finished) return;
+            const point = courtPoint(event);
+            moveBall(point.x - dragOffset.x, point.y - dragOffset.y);
+        });
+        function endDrag(event) {
+            if (dragPointer !== event.pointerId) return;
+            dragPointer = null;
+            dragOffset = null;
+        }
+        court.addEventListener('pointerup', endDrag);
+        court.addEventListener('pointercancel', endDrag);
+        court.addEventListener('lostpointercapture', endDrag);
+        court.addEventListener('keydown', event => {
+            const steps = {
+                ArrowLeft: [-15, 0],
+                ArrowRight: [15, 0],
+                ArrowUp: [0, -15],
+                ArrowDown: [0, 15],
+            };
+            if (!Object.hasOwn(steps, event.key)) return;
+            event.preventDefault();
+            if (shot || finished || dragPointer !== null) return;
+            const [dx, dy] = steps[event.key];
+            moveBall(launch.x + dx, launch.y + dy);
+            status.textContent = `${shotValue()}-point range. Press Space to shoot.`;
+        });
+        document.addEventListener('keydown', event => {
+            if (event.code !== 'Space' || event.altKey || event.ctrlKey || event.metaKey) return;
+            if (event.target.closest('button, input')) return;
+            event.preventDefault();
+            if (!event.repeat) shoot();
+        });
+        respawnBall();
+        updateAim();
+    </script>
+</body>
+</html>
